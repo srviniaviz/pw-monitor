@@ -1,0 +1,63 @@
+# Actions > Lançar versão > Run workflow. A versão só é gravada depois que tudo compila.
+name: Lançar versão
+on:
+  workflow_dispatch:
+    inputs:
+      tipo:
+        description: "patch corrige, minor adiciona, major quebra; atual usa a versão do Cargo.toml"
+        type: choice
+        options: [patch, minor, major, atual]
+        default: patch
+permissions:
+  contents: write
+concurrency: release
+jobs:
+  release:
+    runs-on: windows-latest
+    if: github.ref == 'refs/heads/main'
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: Swatinem/rust-cache@v2
+      - name: Definir a versão
+        id: v
+        env:
+          TIPO: ${{ inputs.tipo }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $toml = Get-Content Cargo.toml -Raw
+          $v = [version][regex]::Match($toml, '(?m)^version = "(\d+\.\d+\.\d+)"').Groups[1].Value
+          $new = switch ($env:TIPO) {
+            'major' { "$($v.Major + 1).0.0" }
+            'minor' { "$($v.Major).$($v.Minor + 1).0" }
+            'patch' { "$($v.Major).$($v.Minor).$($v.Build + 1)" }
+            default { "$v" }
+          }
+          if (git tag -l "v$new") { throw "A versão v$new já foi lançada." }
+          [regex]::new('(?m)^version = ".*"').Replace($toml, "version = `"$new`"", 1) | Set-Content Cargo.toml -NoNewline
+          cargo update --package pw-monitor --offline
+          if ($LASTEXITCODE) { cargo update --package pw-monitor }
+          "version=$new" >> $env:GITHUB_OUTPUT
+      - run: cargo test --locked
+      - run: ./packaging/build-msi.ps1
+      - name: Gravar a versão e publicar
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.v.outputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add Cargo.toml Cargo.lock
+          if (git status --porcelain Cargo.toml Cargo.lock) { git commit -m "Versão $env:VERSION" }
+          git tag "v$env:VERSION"
+          git push --atomic origin HEAD:main "v$env:VERSION"
+          $msi = "dist/pw-monitor-$env:VERSION-x64.msi"
+          $hash = (Get-FileHash $msi -Algorithm SHA256).Hash.ToLower()
+          "$hash  $(Split-Path $msi -Leaf)" | Set-Content "$msi.sha256"
+          gh release create "v$env:VERSION" $msi "$msi.sha256" --title "PW Monitor $env:VERSION" --generate-notes

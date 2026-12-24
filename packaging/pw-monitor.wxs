@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+  <!-- O UpgradeCode identifica o produto entre versões: nunca mude. -->
+  <Package Name="PW Monitor" Manufacturer="PW Monitor" Version="$(Version)" UpgradeCode="DB9FB624-C1A7-40DA-91B9-44573C9F1ACD"
+           Language="1046" Codepage="1252" Scope="perMachine" Compressed="yes">
+    <MajorUpgrade DowngradeErrorMessage="Já existe uma versão mais nova do PW Monitor instalada." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+    <Icon Id="AppIcon" SourceFile="$(Root)\assets\icon.ico" />
+    <Property Id="ARPPRODUCTICON" Value="AppIcon" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="PW Monitor" />
+    </StandardDirectory>
+
+    <Feature Id="Main" Title="PW Monitor">
+      <Component Directory="INSTALLFOLDER">
+        <File Id="Exe" Source="$(Exe)" KeyPath="yes">
+          <Shortcut Id="StartMenu" Directory="ProgramMenuFolder" Name="PW Monitor" Icon="AppIcon" WorkingDirectory="INSTALLFOLDER" Advertise="yes" />
+        </File>
+      </Component>
+      <Component Directory="INSTALLFOLDER">
+        <File Id="PawnIoLicense" Name="PawnIO-Modules-LICENSE.txt" Source="$(Root)\assets\pawnio\COPYING" />
+      </Component>
+    </Feature>
+
+    <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="INSTALLFOLDER" />
+    <UI>
+      <!-- Pula a tela de licença do assistente padrão. -->
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="InstallDirDlg" Order="2" />
+      <Publish Dialog="InstallDirDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" Order="2" />
+    </UI>
+  </Package>
+</Wix>
