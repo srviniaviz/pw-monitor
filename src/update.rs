@@ -53,12 +53,12 @@ fn agent() -> ureq::Agent {
 
 /// `Ok(None)` quando já é a versão mais nova.
 pub fn check() -> Result<Option<Release>, String> {
-    let json: serde_json::Value = agent()
-        .get(LATEST)
-        .header("Accept", "application/vnd.github+json")
-        .call()
-        .and_then(|mut r| r.body_mut().read_json())
-        .map_err(|e| e.to_string())?;
+    let mut res = match agent().get(LATEST).header("Accept", "application/vnd.github+json").call() {
+        // Nenhuma versão publicada ainda
+        Err(ureq::Error::StatusCode(404)) => return Ok(None),
+        r => r.map_err(|e| e.to_string())?,
+    };
+    let json: serde_json::Value = res.body_mut().read_json().map_err(|e| e.to_string())?;
     Ok(pick(&json, env!("CARGO_PKG_VERSION")))
 }
 
