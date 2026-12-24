@@ -5,8 +5,9 @@
            Language="1046" Codepage="1252" Scope="perMachine" Compressed="yes">
     <MajorUpgrade DowngradeErrorMessage="Já existe uma versão mais nova do PW Monitor instalada." />
     <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
-    <Icon Id="AppIcon" SourceFile="$(Root)\assets\icon.ico" />
-    <Property Id="ARPPRODUCTICON" Value="AppIcon" />
+    <!-- Sem a extensão no Id, o Windows não reconhece o arquivo como ícone. -->
+    <Icon Id="AppIcon.ico" SourceFile="$(Root)\assets\icon.ico" />
+    <Property Id="ARPPRODUCTICON" Value="AppIcon.ico" />
 
     <StandardDirectory Id="ProgramFiles64Folder">
       <Directory Id="INSTALLFOLDER" Name="PW Monitor" />
@@ -14,9 +15,12 @@
 
     <Feature Id="Main" Title="PW Monitor">
       <Component Directory="INSTALLFOLDER">
-        <File Id="Exe" Source="$(Exe)" KeyPath="yes">
-          <Shortcut Id="StartMenu" Directory="ProgramMenuFolder" Name="PW Monitor" Icon="AppIcon" WorkingDirectory="INSTALLFOLDER" Advertise="yes" />
-        </File>
+        <File Id="Exe" Source="$(Exe)" KeyPath="yes" />
+      </Component>
+      <!-- Aponta direto para o exe, de onde o Windows tira o ícone. -->
+      <Component Directory="ProgramMenuFolder">
+        <Shortcut Id="StartMenu" Name="PW Monitor" Target="[INSTALLFOLDER]pw-monitor.exe" WorkingDirectory="INSTALLFOLDER" />
+        <RegistryValue Root="HKCU" Key="Software\PW Monitor" Name="StartMenu" Type="integer" Value="1" KeyPath="yes" />
       </Component>
       <Component Directory="INSTALLFOLDER">
         <File Id="PawnIoLicense" Name="PawnIO-Modules-LICENSE.txt" Source="$(Root)\assets\pawnio\COPYING" />
