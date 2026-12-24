@@ -6,7 +6,7 @@ use windows_sys::Win32::System::Memory::*;
 use windows_sys::Win32::System::ProcessStatus::*;
 use windows_sys::Win32::System::Threading::*;
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, PartialOrd, Ord)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Kind {
     Heap,
     Stack,
@@ -46,6 +46,47 @@ pub struct Report {
     pub items: Vec<Item>,
     pub private: u64,
     pub shared: u64,
+    /// Processos que o Windows não deixou ler, ao somar vários
+    pub denied: usize,
+}
+
+impl Report {
+    /// (tipo, bytes só do programa, bytes compartilháveis), do maior para o menor
+    pub fn kinds(&self) -> Vec<(Kind, u64, u64)> {
+        let mut v: Vec<(Kind, u64, u64)> = vec![];
+        for i in &self.items {
+            match v.iter_mut().find(|x| x.0 == i.kind) {
+                Some(x) => {
+                    x.1 += i.private;
+                    x.2 += i.shared;
+                }
+                None => v.push((i.kind, i.private, i.shared)),
+            }
+        }
+        v.sort_by_key(|x| std::cmp::Reverse(x.1));
+        v
+    }
+}
+
+/// Soma vários processos do mesmo programa. Páginas compartilhadas se repetem entre
+/// eles, então nesse caso só a parte privada tem significado.
+pub fn analyze_all(pids: &[u32]) -> Result<Report, String> {
+    let mut sum = Report::default();
+    let mut last = String::new();
+    for p in pids {
+        match analyze(*p) {
+            Ok(r) => {
+                sum.private += r.private;
+                sum.shared += r.shared;
+                sum.items.extend(r.items);
+            }
+            Err(e) => {
+                sum.denied += 1;
+                last = e;
+            }
+        }
+    }
+    if sum.denied == pids.len() { Err(last) } else { Ok(sum) }
 }
 
 struct Alloc {

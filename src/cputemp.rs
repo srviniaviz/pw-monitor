@@ -36,9 +36,15 @@ pub struct Reading {
     pub watts: Option<f64>,
 }
 
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum SensorOff {
+    NoDriver,
+    NeedAdmin,
+    Unsupported,
+}
+
 impl CpuSensor {
-    /// O erro é um texto curto, pronto para aparecer no lugar da temperatura.
-    pub fn new() -> Result<Self, &'static str> {
+    pub fn new() -> Result<Self, SensorOff> {
         let dir = std::env::var("ProgramFiles").unwrap_or("C:\\Program Files".into());
         unsafe {
             // Caminho absoluto: uma DLL plantada na pasta do programa não é carregada.
@@ -48,20 +54,20 @@ impl CpuSensor {
                 LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32,
             );
             if lib.is_null() {
-                return Err("instale o PawnIO");
+                return Err(SensorOff::NoDriver);
             }
-            let get = |n: &[u8]| GetProcAddress(lib, n.as_ptr()).ok_or("PawnIO incompatível");
+            let get = |n: &[u8]| GetProcAddress(lib, n.as_ptr()).ok_or(SensorOff::NoDriver);
             let open: Open = std::mem::transmute(get(b"pawnio_open\0")?);
             let load: Load = std::mem::transmute(get(b"pawnio_load\0")?);
             let exec: Exec = std::mem::transmute(get(b"pawnio_execute\0")?);
             let close: Close = std::mem::transmute(get(b"pawnio_close\0")?);
             let mut handle = null_mut();
             if open(&mut handle) < 0 {
-                return Err(if sys::is_admin() { "PawnIO não respondeu" } else { "abra como admin" });
+                return Err(if sys::is_admin() { SensorOff::NoDriver } else { SensorOff::NeedAdmin });
             }
             if load(handle, MODULE.as_ptr(), MODULE.len()) < 0 {
                 close(handle);
-                return Err("CPU sem suporte");
+                return Err(SensorOff::Unsupported);
             }
             let pci_lock = CreateMutexW(null(), 0, wide("Global\\Access_PCI").as_ptr());
             let mut s = Self { handle, exec, close, pci_lock, joules_per_unit: None, last: None };

@@ -23,6 +23,13 @@
       </Component>
     </Feature>
 
+    <!-- O atualizador passa LAUNCHAPP=1 para o programa reabrir sozinho, sem privilégio de administrador. -->
+    <Property Id="LAUNCHAPP" Secure="yes" />
+    <CustomAction Id="LaunchApp" FileRef="Exe" ExeCommand="" Execute="immediate" Impersonate="yes" Return="asyncNoWait" />
+    <InstallExecuteSequence>
+      <Custom Action="LaunchApp" After="InstallFinalize" Condition="LAUNCHAPP = 1 AND NOT REMOVE" />
+    </InstallExecuteSequence>
+
     <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="INSTALLFOLDER" />
     <UI>
       <!-- Pula a tela de licença do assistente padrão. -->

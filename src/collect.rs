@@ -15,6 +15,7 @@ pub struct Cpu {
     pub load: f64,
     pub kernel: f64,
     pub interrupt: f64,
+    pub interrupts: f64,
     pub dpc: f64,
     /// Por CPU lógica: carga (%), clock efetivo (MHz)
     pub threads: Vec<(f64, f64)>,
@@ -29,10 +30,6 @@ impl Cpu {
     /// Clock do núcleo: a maior leitura entre as suas threads.
     pub fn core_mhz(&self, c: &Core) -> f64 {
         c.threads.iter().filter_map(|t| self.threads.get(*t)).fold(0.0, |m, t| m.max(t.1))
-    }
-    pub fn core_load(&self, c: &Core) -> f64 {
-        let v: Vec<f64> = c.threads.iter().filter_map(|t| self.threads.get(*t)).map(|t| t.0).collect();
-        v.iter().sum::<f64>() / v.len().max(1) as f64
     }
 }
 
@@ -81,7 +78,6 @@ pub struct Disk {
     pub read: f64,
     pub write: f64,
     pub latency_ms: f64,
-    pub queue: f64,
 }
 
 #[derive(Clone, Default, Debug)]
@@ -114,7 +110,9 @@ pub struct Static {
     pub sticks: Vec<Stick>,
     pub gpus: Vec<GpuStatic>,
     /// Por que não há temperatura da CPU, quando não há
-    pub cpu_sensor_error: Option<&'static str>,
+    pub cpu_sensor_off: Option<SensorOff>,
+    /// número do disco -> barramento e modelo
+    pub disks: HashMap<u32, String>,
 }
 
 #[derive(Default)]
@@ -165,6 +163,7 @@ impl Shared {
             }
         }
         for d in &s.disks {
+            self.push(format!("disk.a.{}", d.name), d.active);
             self.push(format!("disk.r.{}", d.name), d.read);
             self.push(format!("disk.w.{}", d.name), d.write);
         }
@@ -173,7 +172,7 @@ impl Shared {
             self.push(format!("net.u.{}", n.name), n.up);
         }
         self.push("net".into(), s.nets.iter().map(|n| n.down + n.up).sum());
-        self.push("disk".into(), s.disks.iter().map(|d| d.active).fold(0.0, f64::max));
+        self.push("procs".into(), s.procs.len() as f64);
         self.snap = Arc::new(s);
     }
 }
@@ -225,6 +224,7 @@ const COUNTERS: &[&str] = &[
     r"\Network Interface(*)\Bytes Received/sec",
     r"\Network Interface(*)\Bytes Sent/sec",
     r"\Network Interface(*)\Current Bandwidth",
+    r"\Processor Information(_Total)\Interrupts/sec",
 ];
 
 /// "0,13" -> (0, 13); ignora os agregados "_Total"
@@ -243,12 +243,13 @@ impl Collector {
         let c = COUNTERS.iter().map(|p| (*p, q.add(p))).collect();
         q.collect();
         let gpu = Gpu::new();
-        let (sensor, cpu_sensor_error) = match CpuSensor::new() {
+        let (sensor, cpu_sensor_off) = match CpuSensor::new() {
             Ok(s) => (Some(s), None),
             Err(e) => (None, Some(e)),
         };
         let info = Arc::new(Static {
-            cpu_sensor_error,
+            cpu_sensor_off,
+            disks: (0..16).filter_map(|n| Some((n, disk_model(n)?))).collect(),
             topo: topology(),
             sticks: sticks(),
             gpus: gpu.as_ref().map(|g| (0..g.count).map(|i| g.info(i)).collect()).unwrap_or_default(),
@@ -316,6 +317,7 @@ impl Collector {
         cpu.kernel = self.one(COUNTERS[3]);
         cpu.interrupt = self.one(COUNTERS[4]);
         cpu.dpc = self.one(COUNTERS[5]);
+        cpu.interrupts = self.one(r"\Processor Information(_Total)\Interrupts/sec");
         cpu.ctx_switches = self.one(COUNTERS[6]);
         cpu.queue = self.one(COUNTERS[7]);
         if let Some(s) = &mut self.sensor {
@@ -411,7 +413,6 @@ impl Collector {
                 read: get(&read, n),
                 write: get(&write, n),
                 latency_ms: get(&lat, n) * 1000.0,
-                queue: get(&queue, n),
             })
             .collect();
         s.disks.sort_by(|a, b| a.name.cmp(&b.name));

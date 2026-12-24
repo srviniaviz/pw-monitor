@@ -26,9 +26,10 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: ./packaging/build-msi.ps1
         shell: pwsh
+      # Só uma conveniência: a cota de armazenamento da conta não pode derrubar o build.
       - uses: actions/upload-artifact@v4
+        continue-on-error: true
         with:
           name: pw-monitor-msi
           path: dist/*.msi
-          if-no-files-found: error
-          retention-days: 14
+          retention-days: 3

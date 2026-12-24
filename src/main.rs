@@ -5,7 +5,10 @@ mod gpu;
 mod memmap;
 mod pdh;
 mod sys;
+mod theme;
 mod ui;
+mod update;
+mod widgets;
 use std::io::Write;
 
 fn main() {
@@ -16,6 +19,16 @@ fn main() {
             None => Box::new(std::io::stdout()),
         };
         return dump(&mut out).unwrap();
+    }
+    if args.iter().any(|a| a == "--check-update") {
+        return match update::check() {
+            Ok(None) => println!("Já é a versão mais nova."),
+            Ok(Some(r)) => match update::download(&r, |_| {}) {
+                Ok(p) => println!("Versão {} baixada e conferida: {}", r.version, p.display()),
+                Err(e) => println!("Versão {} disponível, mas o download falhou: {e}", r.version),
+            },
+            Err(e) => println!("Não foi possível verificar: {e}"),
+        };
     }
     if sys::is_admin() {
         sys::enable_debug_privilege();

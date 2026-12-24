@@ -2,12 +2,20 @@
 
 Monitor de sistema detalhado para Windows 10/11 (x64), em Rust com interface nativa (egui).
 
-## Usar
+## Instalar
+
+Baixe o MSI em [Releases](https://github.com/srviniaviz/pw-monitor/releases/latest).
+
+O programa procura versões novas ao abrir e a cada 6 horas. Quando há uma, aparece um botão no menu: ele baixa o MSI, confere o SHA-256 informado pelo GitHub e instala. Nada é instalado sem você clicar.
+
+## Usar a partir do código
 
     cargo run --release
 
 - `--tab cpu|mem|gpu|io|procs` abre direto em uma tela
 - `--pid N` abre os detalhes de um processo
+- `--theme claro|escuro` força o tema; sem isso, segue o Windows
+- `--check-update` procura uma versão nova, baixa e confere, sem instalar
 - `--dump [arquivo]` escreve um relatório em texto, para conferir os números
 
 A temperatura e o consumo da CPU (Ryzen) exigem o driver [PawnIO](https://pawnio.eu) e abrir como administrador. O resto funciona sem admin.

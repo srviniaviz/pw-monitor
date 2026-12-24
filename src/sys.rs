@@ -5,6 +5,8 @@ use std::ffi::c_void;
 use std::ptr::{null, null_mut};
 use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::Security::*;
+use windows_sys::Win32::Storage::FileSystem::*;
+use windows_sys::Win32::System::IO::DeviceIoControl;
 use windows_sys::Win32::System::Services::*;
 use windows_sys::Win32::System::SystemInformation::*;
 use windows_sys::Win32::System::Threading::*;
@@ -177,7 +179,9 @@ fn loaded_drivers() -> Vec<String> {
     let b = unsafe { std::slice::from_raw_parts(buf.as_ptr() as *const u8, buf.len() * 8) };
     let n = buf[0] as u32 as usize;
     b[8..]
-        .chunks_exact(ENTRY)
+        .as_chunks::<ENTRY>()
+        .0
+        .iter()
         .take(n)
         .map(|m| {
             let p = &m[PATH..];
@@ -529,4 +533,38 @@ fn cpu_brand() -> String {
         }
     }
     String::from_utf8_lossy(&v).trim_matches(|c: char| c == '\0' || c == ' ').to_string()
+}
+
+/// Barramento e modelo do disco físico, por exemplo "NVMe, WD Blue SN570". Não exige admin.
+pub fn disk_model(n: u32) -> Option<String> {
+    const IOCTL_STORAGE_QUERY_PROPERTY: u32 = 0x2D_1400;
+    let path = wide(&format!("\\\\.\\PhysicalDrive{n}"));
+    let h = unsafe { CreateFileW(path.as_ptr(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE, null(), OPEN_EXISTING, 0, null_mut()) };
+    if h == INVALID_HANDLE_VALUE {
+        return None;
+    }
+    let h = Handle(h);
+    let query = [0u32; 3]; // StorageDeviceProperty, PropertyStandardQuery
+    let mut out = [0u32; 256];
+    let mut got = 0;
+    let ok = unsafe {
+        DeviceIoControl(h.0, IOCTL_STORAGE_QUERY_PROPERTY, query.as_ptr().cast(), 12, out.as_mut_ptr().cast(), 1024, &mut got, null_mut())
+    };
+    if ok == 0 || got < 32 {
+        return None;
+    }
+    // STORAGE_DEVICE_DESCRIPTOR: ProductIdOffset em 16, BusType em 28
+    let bytes = unsafe { std::slice::from_raw_parts(out.as_ptr() as *const u8, got as usize) };
+    let bus = match out[7] {
+        17 => "NVMe",
+        11 => "SATA",
+        7 => "USB",
+        8 => "RAID",
+        _ => "Disco",
+    };
+    let model = match out[4] as usize {
+        0 => String::new(),
+        o => bytes.get(o..).map(|b| b.split(|c| *c == 0).next().unwrap_or(b)).map(|b| String::from_utf8_lossy(b).trim().to_string())?,
+    };
+    Some(if model.is_empty() { bus.to_string() } else { format!("{bus}, {model}") })
 }
